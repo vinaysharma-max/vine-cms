@@ -38,6 +38,8 @@ export default function EditPostPage() {
   const {
     setMetadata,
     editorRef,
+    localDraftKey,
+    setHasRecoveredDraft,
     setOriginalMetadata,
     setOriginalContent,
     hasUnsavedChangesRef,
@@ -52,7 +54,12 @@ export default function EditPostPage() {
   const { data: draft, isLoading: isLoadingDraft } = useEditorDraft(
     workspaceSlug || '',
     postSlug || '',
+    localDraftKey,
+    post ? new Date(post.updatedAt).getTime() : 0,
   );
+  const initialContent = draft && hasMeaningfulContent(draft.contentJson)
+    ? draft.contentJson
+    : (post?.contentJson ?? null);
 
   useEffect(() => {
     shouldSkipBlockerRef.current = false;
@@ -63,17 +70,7 @@ export default function EditPostPage() {
       return;
     }
 
-    const postUpdatedAt = post ? new Date(post.updatedAt).getTime() : 0;
-    const isDraftNewerThanPost = Boolean(
-      draft && (!post || draft.updatedAt > postUpdatedAt),
-    );
-    const shouldUseDraftContent = Boolean(
-      draft &&
-        isDraftNewerThanPost &&
-        hasMeaningfulContent(draft.contentJson),
-    );
-
-    const source = isDraftNewerThanPost && draft
+    const source = draft
       ? {
           title: draft.metadata.title,
           slug: draft.metadata.slug,
@@ -88,9 +85,7 @@ export default function EditPostPage() {
             ? new Date(draft.metadata.publishedAt).toISOString()
             : null,
           status: draft.metadata.status,
-          contentJson: shouldUseDraftContent
-            ? draft.contentJson
-            : (post?.contentJson ?? null),
+          contentJson: initialContent,
         }
       : post
         ? {
@@ -120,11 +115,14 @@ export default function EditPostPage() {
       ? JSON.stringify(source.contentJson)
       : null;
 
+    setHasRecoveredDraft(!!draft);
     setMetadata(postMetadata);
     setOriginalMetadata(postMetadata);
     setOriginalContent(serializedContent);
   }, [
     draft,
+    initialContent,
+    setHasRecoveredDraft,
     isLoadingDraft,
     isLoadingPost,
     post,
@@ -206,7 +204,7 @@ export default function EditPostPage() {
         <div className='flex h-full w-full flex-col'>
           <Tiptap
             ref={editorRef}
-            initialContent={draft?.contentJson ?? post.contentJson ?? null}
+            initialContent={initialContent}
           />
         </div>
       </ErrorBoundary>

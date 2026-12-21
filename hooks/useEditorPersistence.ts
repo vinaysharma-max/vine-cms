@@ -1,5 +1,7 @@
 'use client';
 
+import { useState } from 'react';
+import { latestDraft, readDraftBackup } from '@/lib/editor-draft';
 import { useQuery } from 'convex/react';
 import { api } from '@/convex/_generated/api';
 import { useMutationState } from '@/hooks/useMutationState';
@@ -21,7 +23,7 @@ export type EditorDraftRecord = {
   updatedAt: number;
 };
 
-type SaveEditorDraftData = {
+export type SaveEditorDraftData = {
   title: string;
   slug: string;
   excerpt: string;
@@ -34,14 +36,21 @@ type SaveEditorDraftData = {
   contentJson: ProseMirrorJSON;
 };
 
-export function useEditorDraft(workspaceSlug: string, draftKey: string) {
+export function useEditorDraft(
+  workspaceSlug: string,
+  draftKey: string,
+  localDraftKey: string,
+  postUpdatedAt = 0,
+) {
+  // EditorLayout remounts this page when the account, workspace or post changes.
+  const [local] = useState(() => readDraftBackup(localDraftKey));
   const data = useQuery(
     api.editorDrafts.get,
     workspaceSlug && draftKey ? { workspaceSlug, draftKey } : 'skip',
   ) as EditorDraftRecord | null | undefined;
 
   return {
-    data: data ?? null,
+    data: latestDraft(local, data, postUpdatedAt),
     isLoading: !!workspaceSlug && !!draftKey && data === undefined,
   };
 }

@@ -14,6 +14,8 @@ export default function EditorPage() {
   const {
     workspaceSlug,
     editorRef,
+    localDraftKey,
+    setHasRecoveredDraft,
     hasUnsavedChangesRef,
     shouldSkipBlockerRef,
     setMetadata,
@@ -35,6 +37,7 @@ export default function EditorPage() {
   const { data: draft, isLoading: isDraftLoading } = useEditorDraft(
     workspaceSlug,
     NEW_POST_DRAFT_KEY,
+    localDraftKey,
   );
   const hasHydratedDraftRef = useRef(false);
 
@@ -63,6 +66,7 @@ export default function EditorPage() {
       status: draft.metadata.status,
     };
 
+    setHasRecoveredDraft(true);
     setMetadata(draftMetadata);
     setOriginalMetadata(draftMetadata);
     setOriginalContent(
@@ -71,6 +75,7 @@ export default function EditorPage() {
   }, [
     draft,
     isDraftLoading,
+    setHasRecoveredDraft,
     setMetadata,
     setOriginalContent,
     setOriginalMetadata,

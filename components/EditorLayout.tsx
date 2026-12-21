@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/sidebar';
 import { ErrorBoundary } from 'react-error-boundary';
 import { ErrorFallback } from '@/components/ErrorFallback';
+import { useAuth } from '@/hooks/useAuth';
 import { useWorkspaceVerification } from '@/hooks/useWorkspace';
 import { Spinner } from '@/components/ui/spinner';
 import { Button } from '@/components/ui/button';
@@ -49,6 +50,7 @@ export function EditorLayout({ children }: { children: React.ReactNode }) {
   const params = useParams<{ workspaceSlug: string; postSlug?: string }>();
   const workspaceSlug = params.workspaceSlug;
   const postSlug = params.postSlug;
+  const { data: viewer, isLoading: isViewerLoading } = useAuth();
   const { data: workspace, isLoading } = useWorkspaceVerification(workspaceSlug);
 
   useEffect(() => {
@@ -57,7 +59,7 @@ export function EditorLayout({ children }: { children: React.ReactNode }) {
     }
   }, [isLoading, router, workspace]);
 
-  if (isLoading || !workspaceSlug || !workspace) {
+  if (isLoading || isViewerLoading || !workspaceSlug || !workspace || !viewer) {
     return (
       <div className='flex h-screen w-screen flex-col items-center justify-center gap-4'>
         <Image
@@ -75,9 +77,11 @@ export function EditorLayout({ children }: { children: React.ReactNode }) {
     );
   }
 
+  const localDraftKey = `vine:draft:v1:${viewer.id}:${workspace.id}:${postSlug ?? NEW_POST_KEY}`;
   return (
     <EditorLayoutShell
-      key={`${workspaceSlug}:${postSlug ?? NEW_POST_KEY}`}
+      key={localDraftKey}
+      localDraftKey={localDraftKey}
       workspaceSlug={workspaceSlug}
       postSlug={postSlug}
     >
@@ -89,10 +93,12 @@ export function EditorLayout({ children }: { children: React.ReactNode }) {
 const NEW_POST_KEY = '__new__';
 
 function EditorLayoutShell({
+  localDraftKey,
   children,
   workspaceSlug,
   postSlug,
 }: {
+  localDraftKey: string;
   children: React.ReactNode;
   workspaceSlug: string;
   postSlug?: string;
@@ -110,10 +116,11 @@ function EditorLayoutShell({
   });
   const [metadata, setMetadata] = useState<PostMetadata>(() => getInitialMetadata());
   const [originalMetadata, setOriginalMetadata] = useState<PostMetadata | null>(
-    () => (postSlug ? null : getInitialMetadata()),
+    () => (postSlug ? null : metadata),
   );
   const [originalContent, setOriginalContent] = useState<string | null>(null);
-  const editorRef = useRef<TiptapHandle>(null);
+  const [editorHandle, editorRef] = useState<TiptapHandle | null>(null);
+  const [hasRecoveredDraft, setHasRecoveredDraft] = useState(false);
   const shouldSkipBlockerRef = useRef<boolean>(false);
   const saveRef = useRef<(() => void) | null>(null);
   const hasUnsavedChangesRef = useRef<(() => boolean) | null>(null);
@@ -173,6 +180,10 @@ function EditorLayoutShell({
         setMetadata,
         onTitleChange,
         editorRef,
+        editor: editorHandle?.editor ?? null,
+        localDraftKey,
+        hasRecoveredDraft,
+        setHasRecoveredDraft,
         workspaceSlug,
         postSlug,
         isEditing: !!postSlug,
