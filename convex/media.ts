@@ -33,6 +33,17 @@ async function toResponse(ctx: any, record: any) {
   };
 }
 
+export const get = query({
+  args: { workspaceSlug: v.string(), mediaId: v.string() },
+  handler: async (ctx, { workspaceSlug, mediaId }) => {
+    const { workspace } = await requireWorkspaceMembership(ctx, workspaceSlug);
+    const id = ctx.db.normalizeId('media', mediaId);
+    const record = id ? await ctx.db.get(id) : null;
+    if (!record || record.workspaceId !== workspace._id) return null;
+    return toResponse(ctx, record);
+  },
+});
+
 export const list = query({
   args: {
     workspaceSlug: v.string(),

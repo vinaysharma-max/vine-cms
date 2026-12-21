@@ -100,6 +100,7 @@ export default defineSchema({
     categorySlug: v.optional(v.string()),
     status: v.union(v.literal("draft"), v.literal("published")),
     visible: v.optional(v.boolean()),
+    readingTimeMinutes: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
     publishedAt: v.optional(v.number()),
@@ -140,6 +141,12 @@ export default defineSchema({
     "workspaceId",
     "draftKey",
   ]),
+  // Keep high-frequency usage writes out of the documents used to authorize cached queries.
+  apiKeyUsage: defineTable({
+    apiKeyId: v.id("workspaceApiKeys"),
+    lastUsedAt: v.number(),
+    lastUsedIp: v.optional(v.string()),
+  }).index("by_api_key_id", ["apiKeyId"]),
   workspaceApiKeys: defineTable({
     workspaceId: v.id("workspaces"),
     description: v.string(),

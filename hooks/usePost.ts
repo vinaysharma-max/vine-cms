@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { api } from '@/convex/_generated/api';
 import { useMutationState } from '@/hooks/useMutationState';
 import { getErrorMessage } from '@/lib/error-utils';
-import type { CreatePostData, Post, UpdatePostData } from '@/types/post';
+import type { CreatePostData, Post, PostSummary, UpdatePostData } from '@/types/post';
 
 type ConvexPostPayload = Omit<CreatePostData, 'publishedAt'> & {
   publishedAt?: number;
@@ -27,7 +27,7 @@ type PostMutationOptions<TResult> = {
 
 export function useWorkspacePosts(workspaceSlug: string) {
   const data = useQuery(api.posts.list, workspaceSlug ? { workspaceSlug } : 'skip') as
-    | Post[]
+    | PostSummary[]
     | undefined;
 
   return {

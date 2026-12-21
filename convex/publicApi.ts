@@ -44,7 +44,7 @@ async function getPublicPostBySlug(ctx: any, workspaceId: string, postSlug: stri
 }
 
 async function getPublicPostListItem(ctx: any, post: any) {
-  const [author, category, postTags, body, thumbnail] = await Promise.all([
+  const [author, category, postTags, thumbnail] = await Promise.all([
     post.authorId ? ctx.db.get(post.authorId) : Promise.resolve(null),
     post.categorySlug
       ? ctx.db
@@ -58,10 +58,6 @@ async function getPublicPostListItem(ctx: any, post: any) {
       .query('postTags')
       .withIndex('by_post_id', (q: any) => q.eq('postId', post._id))
       .collect(),
-    ctx.db
-      .query('postBodies')
-      .withIndex('by_post_id', (q: any) => q.eq('postId', post._id))
-      .unique(),
     post.thumbnailMediaId ? ctx.db.get(post.thumbnailMediaId) : Promise.resolve(null),
   ]);
 
@@ -93,10 +89,7 @@ async function getPublicPostListItem(ctx: any, post: any) {
     slug: post.slug,
     excerpt: post.excerpt,
     thumbnailUrl,
-    readingTimeMinutes: estimateReadingTime({
-      html: body?.contentHtml ?? '',
-      text: post.excerpt,
-    }).minutes,
+    readingTimeMinutes: post.readingTimeMinutes ?? estimateReadingTime({ text: post.excerpt }).minutes,
     publishedAt: post.publishedAt ? new Date(post.publishedAt).toISOString() : null,
     updatedAt: new Date(post.updatedAt).toISOString(),
     author: author
@@ -126,7 +119,7 @@ async function getPublicPostDetail(ctx: any, post: any) {
 
   return {
     ...listItem,
-    readingTimeMinutes: estimateReadingTime({
+    readingTimeMinutes: post.readingTimeMinutes ?? estimateReadingTime({
       html: body?.contentHtml ?? '',
       text: post.excerpt,
     }).minutes,
@@ -340,10 +333,16 @@ export const trackApiKeyUsage = mutation({
       return { success: false };
     }
 
-    await ctx.db.patch(access.apiKeyRecord._id, {
-      lastUsedAt: Date.now(),
-      lastUsedIp: args.ip?.trim() || undefined,
-    });
+    const apiKeyId = access.apiKeyRecord._id;
+    const usage = await ctx.db.query('apiKeyUsage')
+      .withIndex('by_api_key_id', (q) => q.eq('apiKeyId', apiKeyId))
+      .unique();
+    const fields = { lastUsedAt: Date.now(), lastUsedIp: args.ip?.trim() || undefined };
+    if (usage) {
+      await ctx.db.patch(usage._id, fields);
+    } else {
+      await ctx.db.insert('apiKeyUsage', { apiKeyId, ...fields });
+    }
 
     return { success: true };
   },

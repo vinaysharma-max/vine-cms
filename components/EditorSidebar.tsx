@@ -84,9 +84,8 @@ import {
   useSaveEditorDraft,
   useSetEditorAutosavePreference,
 } from '@/hooks/useEditorPersistence';
-import { useMedia } from '@/hooks/useMedia';
+import { useMediaItem } from '@/hooks/useMedia';
 import { useMediaUpload } from '@/hooks/useMediaUpload';
-import type { Media } from '@/types/media';
 
 const AUTOSAVE_DELAY_MS = 1200;
 const DRAFT_SAVE_DELAY_MS = 500;
@@ -119,7 +118,6 @@ export function EditorSidebar() {
     isLoading: isAutosavePreferenceLoading,
   } = useEditorAutosavePreference();
   const setAutosavePreferenceMutation = useSetEditorAutosavePreference();
-  const { data: mediaItems } = useMedia(workspaceSlug);
   const thumbnailUpload = useMediaUpload(workspaceSlug);
   const router = useRouter();
   const canUseAutosave = Boolean(postSlug);
@@ -693,10 +691,7 @@ export function EditorSidebar() {
   };
 
   const editorIsEmpty = editor ? checkEditorEmpty(editor) : true;
-  const selectedThumbnail = useMemo<Media | null>(
-    () => mediaItems.find((item) => item.id === thumbnailMediaId) ?? null,
-    [mediaItems, thumbnailMediaId],
-  );
+  const selectedThumbnail = useMediaItem(workspaceSlug, thumbnailMediaId);
 
   const isSaving = isEditing
     ? updatePostMutation.isPending
