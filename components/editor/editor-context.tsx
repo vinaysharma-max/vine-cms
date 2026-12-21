@@ -8,7 +8,11 @@ export type EditorContextValue = {
   metadata: PostMetadata;
   setMetadata: React.Dispatch<React.SetStateAction<PostMetadata>>;
   onTitleChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
-  editorRef: React.RefObject<TiptapHandle | null>;
+  editorRef: (handle: TiptapHandle | null) => void;
+  editor: TiptapHandle['editor'];
+  localDraftKey: string;
+  hasRecoveredDraft: boolean;
+  setHasRecoveredDraft: (value: boolean) => void;
   workspaceSlug: string;
   postSlug?: string;
   isEditing: boolean;

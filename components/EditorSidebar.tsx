@@ -84,11 +84,11 @@ import {
   useSaveEditorDraft,
   useSetEditorAutosavePreference,
 } from '@/hooks/useEditorPersistence';
+import { useDraftBackup } from '@/hooks/useDraftBackup';
 import { useMediaItem } from '@/hooks/useMedia';
 import { useMediaUpload } from '@/hooks/useMediaUpload';
 
 const AUTOSAVE_DELAY_MS = 1200;
-const DRAFT_SAVE_DELAY_MS = 500;
 const NEW_POST_DRAFT_KEY = '__new__';
 type AutosaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error';
 
@@ -96,7 +96,10 @@ export function EditorSidebar() {
   const {
     metadata,
     setMetadata,
-    editorRef,
+    editor,
+    localDraftKey,
+    hasRecoveredDraft,
+    setHasRecoveredDraft,
     workspaceSlug,
     isEditing,
     postSlug,
@@ -161,12 +164,10 @@ export function EditorSidebar() {
   const autosaveTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
-  const draftSaveTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(
-    null,
-  );
   const autosavePostSlugRef = React.useRef(postSlug || '');
   const isAutosavingRef = React.useRef(false);
 
+  const [editorJson, setEditorJson] = useState('');
   const [hasContentChanged, setHasContentChanged] = React.useState(false);
   const [isAutosaveEnabled, setIsAutosaveEnabled] = useState(false);
   const [autosaveState, setAutosaveState] = useState<AutosaveState>('idle');
@@ -179,7 +180,6 @@ export function EditorSidebar() {
   const [showClearDialog, setShowClearDialog] = useState(false);
   const initialContentRef = React.useRef<string | null>(null);
   const thumbnailInputRef = React.useRef<HTMLInputElement>(null);
-  const editor = editorRef.current?.editor;
 
   useEffect(() => {
     if (postSlug) {
@@ -269,8 +269,9 @@ export function EditorSidebar() {
     }
 
     reset(nextValues);
-    slugManuallyEditedRef.current = false;
+    slugManuallyEditedRef.current = hasRecoveredDraft && !!nextValues.slug;
   }, [
+    hasRecoveredDraft,
     areMetadataSnapshotsEqual,
     buildFormValues,
     buildMetadataSnapshot,
@@ -325,10 +326,12 @@ export function EditorSidebar() {
     initialContentRef.current =
       sanitizeSnapshot(originalContent) ?? JSON.stringify(editor.getJSON());
 
+    setEditorJson(JSON.stringify(editor.getJSON()));
     setHasContentChanged(false);
 
     const handleUpdate = () => {
       const snapshot = JSON.stringify(editor.getJSON());
+      setEditorJson(snapshot);
       setHasContentChanged(snapshot !== initialContentRef.current);
     };
 
@@ -354,14 +357,32 @@ export function EditorSidebar() {
     }
   }, []);
 
-  const clearDraftSaveTimer = useCallback(() => {
-    if (draftSaveTimeoutRef.current) {
-      clearTimeout(draftSaveTimeoutRef.current);
-      draftSaveTimeoutRef.current = null;
-    }
-  }, []);
+  const isSaving = isEditing
+    ? updatePostMutation.isPending
+    : createPostMutation.isPending;
+  const hasChanges = metadataChanged || hasContentChanged;
+  const autosaveSignature = JSON.stringify(allValues) + editorJson;
+  const resetDraftBackup = useDraftBackup({
+    localDraftKey,
+    signature: autosaveSignature,
+    enabled: !!editor && !isSaving && (!canUseAutosave || !isAutosaveEnabled),
+    changed: hasChanges,
+    recovered: hasRecoveredDraft,
+    snapshot: () => {
+      const metadata = buildMetadataSnapshot(getValues());
+      return {
+        ...metadata,
+        publishedAt: metadata.publishedAt.getTime(),
+        contentJson: editor!.getJSON() as ProseMirrorJSON,
+      };
+    },
+    save: saveDraftMutation.mutateAsync,
+    clear: clearDraftMutation.mutateAsync,
+  });
 
   const clearCurrentDraft = useCallback(() => {
+    resetDraftBackup();
+    setHasRecoveredDraft(false);
     if (!workspaceSlug) {
       return;
     }
@@ -369,7 +390,7 @@ export function EditorSidebar() {
     return clearDraftMutation.mutateAsync().catch((error) => {
       console.error('Failed to clear editor draft', error);
     });
-  }, [clearDraftMutation, workspaceSlug]);
+  }, [clearDraftMutation, resetDraftBackup, setHasRecoveredDraft, workspaceSlug]);
 
   const handleAutosaveToggle = useCallback(
     (checked: boolean) => {
@@ -428,7 +449,7 @@ export function EditorSidebar() {
 
   const prepareSaveData = useCallback(
     async (mode: 'manual' | 'autosave') => {
-      const editorInstance = editorRef.current?.editor;
+      const editorInstance = editor;
       if (!editorInstance) {
         if (mode === 'manual') {
           toast.error('Editor is not ready');
@@ -472,7 +493,7 @@ export function EditorSidebar() {
         baseData,
       };
     },
-    [editorRef, form, getSavePayload, getValues],
+    [editor, form, getSavePayload, getValues],
   );
 
   const runAutosave = useCallback(async () => {
@@ -564,7 +585,6 @@ export function EditorSidebar() {
 
   const handleSave = useCallback(async () => {
     clearAutosaveTimer();
-    clearDraftSaveTimer();
 
     const prepared = await prepareSaveData('manual');
     if (!prepared) {
@@ -604,25 +624,8 @@ export function EditorSidebar() {
 
         await createPostMutation.mutateAsync(postData);
 
-        const editorInstance = editorRef.current?.editor;
-        if (editorInstance) {
-          editorInstance.commands.setContent('<p></p>');
-        }
-
+        applySavedBaseline(formValues, contentJsonSnapshot);
         await clearCurrentDraft();
-        setMetadata((prev) => ({
-          ...prev,
-          title: '',
-          slug: '',
-          excerpt: '',
-          thumbnailMediaId: null,
-          authorId: undefined,
-          categorySlug: undefined,
-          tagSlugs: [],
-          publishedAt: new Date(),
-          status: 'draft',
-        }));
-
         router.push(getWorkspacePath(workspaceSlug, 'posts'));
       }
     } catch {
@@ -632,23 +635,18 @@ export function EditorSidebar() {
     applySavedBaseline,
     clearAutosaveTimer,
     clearCurrentDraft,
-    clearDraftSaveTimer,
     createPostMutation,
-    editorRef,
     isEditing,
     postSlug,
     prepareSaveData,
     router,
-    setMetadata,
     updatePostMutation,
     workspaceSlug,
   ]);
 
   const handleClear = () => {
     clearAutosaveTimer();
-    clearDraftSaveTimer();
 
-    const editor = editorRef.current?.editor;
     if (editor) {
       editor.commands.setContent('<p></p>');
     }
@@ -666,20 +664,10 @@ export function EditorSidebar() {
     };
 
     reset(initialValues);
+    slugManuallyEditedRef.current = false;
 
-    setMetadata({
-      title: '',
-      slug: '',
-      excerpt: '',
-      thumbnailMediaId: null,
-      authorId: undefined,
-      categorySlug: undefined,
-      tagSlugs: [],
-      publishedAt: new Date(),
-      status: 'draft',
-    });
-
-    setOriginalMetadata(null);
+    setMetadata(initialValues);
+    setOriginalMetadata(initialValues);
     setOriginalContent(null);
     initialContentRef.current = null;
     setHasContentChanged(false);
@@ -693,14 +681,12 @@ export function EditorSidebar() {
   const editorIsEmpty = editor ? checkEditorEmpty(editor) : true;
   const selectedThumbnail = useMediaItem(workspaceSlug, thumbnailMediaId);
 
-  const isSaving = isEditing
-    ? updatePostMutation.isPending
-    : createPostMutation.isPending;
-
-  const hasChanges = metadataChanged || hasContentChanged;
-
   const isSaveDisabled =
-    !isValid || isSaving || !editor || editorIsEmpty || !hasChanges;
+    !isValid ||
+    isSaving ||
+    !editor ||
+    editorIsEmpty ||
+    (!hasChanges && !hasRecoveredDraft);
 
   // Register save handler and unsaved-changes checker on context refs for Ctrl+S and back-button
   useEffect(() => {
@@ -721,8 +707,6 @@ export function EditorSidebar() {
   }, [
     clearAutosaveTimer,
     canUseAutosave,
-    clearCurrentDraft,
-    clearDraftSaveTimer,
     handleSave,
     isAutosaveEnabled,
     isSaveDisabled,
@@ -736,63 +720,6 @@ export function EditorSidebar() {
       hasUnsavedChangesRef.current = null;
     };
   }, [hasChanges, hasUnsavedChangesRef]);
-
-  const autosaveSignature = useMemo(
-    () =>
-      JSON.stringify({
-        values: allValues,
-        content: editorHtml,
-      }),
-    [allValues, editorHtml],
-  );
-
-  useEffect(() => {
-    const shouldSaveDraft = !canUseAutosave || !isAutosaveEnabled;
-
-    if (!shouldSaveDraft || !hasChanges) {
-      clearDraftSaveTimer();
-      return;
-    }
-
-    const editorInstance = editorRef.current?.editor;
-    if (!editorInstance) {
-      return;
-    }
-
-    clearDraftSaveTimer();
-    draftSaveTimeoutRef.current = setTimeout(() => {
-      const values = getValues();
-      const nextMetadata = buildMetadataSnapshot(values);
-
-      void saveDraftMutation.mutateAsync({
-        title: nextMetadata.title,
-        slug: nextMetadata.slug,
-        excerpt: nextMetadata.excerpt,
-        thumbnailMediaId: nextMetadata.thumbnailMediaId ?? null,
-        authorId: nextMetadata.authorId,
-        categorySlug: nextMetadata.categorySlug,
-        tagSlugs: nextMetadata.tagSlugs,
-        publishedAt: nextMetadata.publishedAt?.getTime(),
-        status: nextMetadata.status,
-        contentJson: editorInstance.getJSON() as ProseMirrorJSON,
-      });
-    }, DRAFT_SAVE_DELAY_MS);
-
-    return () => {
-      clearDraftSaveTimer();
-    };
-  }, [
-    allValues,
-    buildMetadataSnapshot,
-    canUseAutosave,
-    clearDraftSaveTimer,
-    editorHtml,
-    editorRef,
-    getValues,
-    hasChanges,
-    isAutosaveEnabled,
-    saveDraftMutation,
-  ]);
 
   useEffect(() => {
     if (!canUseAutosave || !isAutosaveEnabled) {
@@ -836,9 +763,8 @@ export function EditorSidebar() {
   useEffect(() => {
     return () => {
       clearAutosaveTimer();
-      clearDraftSaveTimer();
     };
-  }, [clearAutosaveTimer, clearDraftSaveTimer]);
+  }, [clearAutosaveTimer]);
 
   const handleTabChange = (value: string) => {
     setActiveTab(value as 'metadata' | 'analysis');

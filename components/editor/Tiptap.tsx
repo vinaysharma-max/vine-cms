@@ -178,9 +178,7 @@ export const Tiptap = forwardRef<TiptapHandle, TiptapProps>(
       editorRefForDrop.current = editor;
     }, [editor]);
 
-    useImperativeHandle(ref, () => ({
-      editor,
-    }));
+    useImperativeHandle(ref, () => ({ editor }), [editor]);
 
     const hasInitializedRef = useRef(false);
     useEffect(() => {
