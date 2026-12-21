@@ -39,9 +39,15 @@ export const list = query({
       .withIndex('by_workspace_id', (q: any) => q.eq('workspaceId', workspace._id))
       .collect();
 
-    return keys
-      .map(toResponse)
-      .sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt));
+    const items = await Promise.all(keys.map(async (key) => {
+      const usage = await ctx.db.query('apiKeyUsage')
+        .withIndex('by_api_key_id', (q) => q.eq('apiKeyId', key._id))
+        .unique();
+      return toResponse(usage
+        ? { ...key, lastUsedAt: usage.lastUsedAt, lastUsedIp: usage.lastUsedIp }
+        : key);
+    }));
+    return items.sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt));
   },
 });
 
@@ -108,6 +114,10 @@ export const remove = mutation({
       throw new Error('API key not found');
     }
 
+    const usage = await ctx.db.query('apiKeyUsage')
+      .withIndex('by_api_key_id', (q) => q.eq('apiKeyId', record._id))
+      .unique();
+    if (usage) await ctx.db.delete(usage._id);
     await ctx.db.delete(record._id);
     return { success: true };
   },

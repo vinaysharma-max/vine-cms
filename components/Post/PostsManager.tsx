@@ -51,7 +51,7 @@ import { useWorkspacePosts, useDeletePost } from "@/hooks/usePost";
 import { DataTable } from "./data-table";
 import { ImportMarkdownDialog } from "./ImportMarkdownDialog";
 import { createColumns, POST_CUSTOMIZABLE_COLUMNS } from "./columns";
-import type { Post } from "@/types/post";
+import type { PostSummary } from "@/types/post";
 import { cn, getWorkspacePath } from "@/lib/utils";
 import { ImagePreview } from "@/components/Media/ImagePreview";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -203,7 +203,7 @@ export default function PostsManager() {
     setPendingDeleteSlugs([]);
   };
 
-  const getRowSlug = (row: Post) => row.slug;
+  const getRowSlug = (row: PostSummary) => row.slug;
 
   if (isLoading || !workspaceSlug) {
     return (
@@ -459,7 +459,7 @@ function PostsGridView({
   onPropertyVisibilityChange,
   onResetPropertyVisibility,
 }: {
-  posts: Post[];
+  posts: PostSummary[];
   search: string;
   selectedSlugs: Set<string>;
   propertyVisibility: GridPropertyVisibility;

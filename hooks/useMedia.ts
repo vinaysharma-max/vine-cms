@@ -7,6 +7,13 @@ import { useMutationState } from '@/hooks/useMutationState';
 import { getErrorMessage } from '@/lib/error-utils';
 import type { Media } from '@/types/media';
 
+export function useMediaItem(workspaceSlug: string, mediaId?: string | null) {
+  return useQuery(
+    api.media.get,
+    workspaceSlug && mediaId ? { workspaceSlug, mediaId } : 'skip',
+  ) ?? null;
+}
+
 export function useMedia(workspaceSlug: string) {
   const data = useQuery(api.media.list, workspaceSlug ? { workspaceSlug } : 'skip') as
     | Media[]

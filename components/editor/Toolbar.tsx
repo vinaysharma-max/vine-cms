@@ -528,7 +528,7 @@ const ImageButton = forwardRef<ImageButtonRef, { editor: Editor }>(
     const fileInputRef = useRef<HTMLInputElement>(null);
 
     const { data: mediaItems = [], isLoading: isLoadingMedia } = useMedia(
-      workspaceSlug || '',
+      isOpen && activeTab === 'library' ? workspaceSlug || '' : '',
     );
     const {
       uploadImageAsync,
@@ -621,7 +621,7 @@ const ImageButton = forwardRef<ImageButtonRef, { editor: Editor }>(
                 )}
                 onClick={() => setActiveTab('library')}
               >
-                Media Library ({mediaItems.length})
+                Media Library{activeTab === 'library' && !isLoadingMedia ? ` (${mediaItems.length})` : ''}
               </button>
             </div>
 

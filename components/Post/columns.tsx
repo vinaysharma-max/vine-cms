@@ -5,7 +5,7 @@ import { ArrowUpDown, ArrowUp, ArrowDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { format } from "date-fns";
-import type { Post } from "@/types/post";
+import type { PostSummary } from "@/types/post";
 
 const POST_EXCERPT_PREVIEW_LIMIT = 60;
 
@@ -17,7 +17,7 @@ export const POST_CUSTOMIZABLE_COLUMNS = [
   { id: "publishedAt", label: "Published" },
 ] as const;
 
-export const createColumns = (): ColumnDef<Post>[] => [
+export const createColumns = (): ColumnDef<PostSummary>[] => [
   {
     id: "title",
     accessorKey: "title",

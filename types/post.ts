@@ -39,6 +39,8 @@ export interface Post {
   contentJson: ProseMirrorJSON | null;
 }
 
+export type PostSummary = Omit<Post, 'contentHtml' | 'contentJson'>;
+
 export interface CreatePostData {
   title: string;
   slug: string;

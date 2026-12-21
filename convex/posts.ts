@@ -4,6 +4,7 @@ import { v } from 'convex/values';
 import { mutation, query } from './_generated/server';
 import { requireWorkspaceMembership } from './lib/workspace';
 import { internal } from './_generated/api';
+import { estimateReadingTime } from '../lib/reading-time';
 
 async function getWorkspacePostBySlug(ctx: any, workspaceId: string, postSlug: string) {
   return await ctx.db
@@ -90,8 +91,8 @@ async function hydrateThumbnail(ctx: any, thumbnailMediaId?: string | null) {
   };
 }
 
-async function hydratePost(ctx: any, post: any) {
-  const [author, creator, category, body, postTags, thumbnail] = await Promise.all([
+async function hydratePostSummary(ctx: any, post: any) {
+  const [author, creator, category, postTags, thumbnail] = await Promise.all([
     post.authorId ? ctx.db.get(post.authorId) : Promise.resolve(null),
     ctx.db.get(post.createdByUserId),
     post.categorySlug
@@ -102,10 +103,6 @@ async function hydratePost(ctx: any, post: any) {
           )
           .unique()
       : Promise.resolve(null),
-    ctx.db
-      .query('postBodies')
-      .withIndex('by_post_id', (q: any) => q.eq('postId', post._id))
-      .unique(),
     ctx.db
       .query('postTags')
       .withIndex('by_post_id', (q: any) => q.eq('postId', post._id))
@@ -161,6 +158,19 @@ async function hydratePost(ctx: any, post: any) {
       email: creator?.email ?? '',
     },
     tags: tags.filter((tag): tag is NonNullable<typeof tag> => tag !== null),
+  };
+}
+
+async function hydratePost(ctx: any, post: any) {
+  const [summary, body] = await Promise.all([
+    hydratePostSummary(ctx, post),
+    ctx.db
+      .query('postBodies')
+      .withIndex('by_post_id', (q: any) => q.eq('postId', post._id))
+      .unique(),
+  ]);
+  return {
+    ...summary,
     contentHtml: body?.contentHtml ?? '',
     contentJson: body?.contentJson ?? null,
   };
@@ -177,7 +187,7 @@ export const list = query({
       .withIndex('by_workspace_id', (q: any) => q.eq('workspaceId', workspace._id))
       .collect();
 
-    const hydrated = await Promise.all(posts.map((post) => hydratePost(ctx, post)));
+    const hydrated = await Promise.all(posts.map((post) => hydratePostSummary(ctx, post)));
     return hydrated.sort((a, b) => +new Date(b.updatedAt) - +new Date(a.updatedAt));
   },
 });
@@ -233,6 +243,10 @@ export const create = mutation({
       title: args.data.title.trim(),
       slug: args.data.slug.trim(),
       excerpt: args.data.excerpt.trim(),
+      readingTimeMinutes: estimateReadingTime({
+        html: args.data.contentHtml,
+        text: args.data.excerpt.trim(),
+      }).minutes,
       thumbnailMediaId: args.data.thumbnailMediaId ?? null,
       categorySlug: args.data.categorySlug?.trim() || undefined,
       status: args.data.status,
@@ -259,7 +273,9 @@ export const create = mutation({
     if (!post) {
       throw new Error('Failed to create post');
     }
-    await ctx.scheduler.runAfter(0, internal.revalidate.notifyBlogChanged, {});
+    if (post.status === 'published') {
+      await ctx.scheduler.runAfter(0, internal.revalidate.notifyBlogChanged, {});
+    }
     return await hydratePost(ctx, post);
   },
 });
@@ -300,7 +316,16 @@ export const update = mutation({
 
     await ensureValidRelations(ctx, workspace._id, args.data);
 
+    const body = await ctx.db
+      .query('postBodies')
+      .withIndex('by_post_id', (q: any) => q.eq('postId', post._id))
+      .unique();
+
     await ctx.db.patch(post._id, {
+      readingTimeMinutes: estimateReadingTime({
+        html: args.data.contentHtml ?? body?.contentHtml ?? '',
+        text: args.data.excerpt?.trim() ?? post.excerpt,
+      }).minutes,
       ...(args.data.title !== undefined ? { title: args.data.title.trim() } : {}),
       ...(nextSlug !== undefined ? { slug: nextSlug } : {}),
       ...(args.data.excerpt !== undefined ? { excerpt: args.data.excerpt.trim() } : {}),
@@ -315,11 +340,6 @@ export const update = mutation({
       ...(args.data.publishedAt !== undefined ? { publishedAt: args.data.publishedAt } : {}),
       updatedAt: Date.now(),
     });
-
-    const body = await ctx.db
-      .query('postBodies')
-      .withIndex('by_post_id', (q: any) => q.eq('postId', post._id))
-      .unique();
 
     if (args.data.contentHtml !== undefined || args.data.contentJson !== undefined) {
       if (body) {
@@ -357,7 +377,9 @@ export const update = mutation({
     if (!updated) {
       throw new Error('Post not found');
     }
-    await ctx.scheduler.runAfter(0, internal.revalidate.notifyBlogChanged, {});
+    if (post.status === 'published' || args.data.status === 'published') {
+      await ctx.scheduler.runAfter(0, internal.revalidate.notifyBlogChanged, {});
+    }
     return await hydratePost(ctx, updated);
   },
 });
@@ -395,7 +417,9 @@ export const remove = mutation({
     }
 
     await ctx.db.delete(post._id);
-    await ctx.scheduler.runAfter(0, internal.revalidate.notifyBlogChanged, {});
+    if (post.status === 'published') {
+      await ctx.scheduler.runAfter(0, internal.revalidate.notifyBlogChanged, {});
+    }
     return { success: true };
   },
 });

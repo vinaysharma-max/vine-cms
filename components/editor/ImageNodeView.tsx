@@ -1,9 +1,9 @@
 import { NodeViewWrapper } from '@tiptap/react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { thumbHashToDataURL } from 'thumbhash';
 import { useWorkspaceSlug } from '@/hooks/useWorkspaceSlug';
-import { useMedia } from '@/hooks/useMedia';
+import { useMediaItem } from '@/hooks/useMedia';
 import type { NodeViewProps } from '@tiptap/react';
 import { ImageIcon } from 'lucide-react';
 
@@ -14,34 +14,17 @@ export function ImageNodeView({ node, updateAttributes, selected }: NodeViewProp
   const workspaceSlug = useWorkspaceSlug();
 
   const [imageLoaded, setImageLoaded] = useState(false);
-  const [placeholderUrl, setPlaceholderUrl] = useState<string | null>(null);
-  const [aspectRatio, setAspectRatio] = useState<number | null>(null);
-
-  const { data: mediaItems = [] } = useMedia(workspaceSlug || '');
-
-  useEffect(() => {
-    if (!mediaId || !mediaItems.length) return;
-
-    const media = mediaItems.find((m) => m.id === mediaId);
-    if (!media) return;
-
-    if (media.aspectRatio) {
-      setAspectRatio(media.aspectRatio);
+  const media = useMediaItem(workspaceSlug || '', mediaId);
+  const aspectRatio = media?.aspectRatio;
+  const placeholderUrl = useMemo(() => {
+    if (!media?.thumbhashBase64 || imageLoaded) return null;
+    try {
+      const bytes = Uint8Array.from(atob(media.thumbhashBase64), (c) => c.charCodeAt(0));
+      return thumbHashToDataURL(bytes);
+    } catch {
+      return null;
     }
-
-    if (media.thumbhashBase64 && !imageLoaded) {
-      try {
-        const thumbhashBytes = Uint8Array.from(
-          atob(media.thumbhashBase64),
-          (c) => c.charCodeAt(0),
-        );
-        const dataUrl = thumbHashToDataURL(thumbhashBytes);
-        setPlaceholderUrl(dataUrl);
-      } catch {
-        setPlaceholderUrl(null);
-      }
-    }
-  }, [mediaId, mediaItems, imageLoaded]);
+  }, [media, imageLoaded]);
 
   const handleImageLoad = () => {
     setImageLoaded(true);

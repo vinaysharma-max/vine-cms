@@ -100,7 +100,13 @@ async function deleteWorkspaceTree(ctx: any, workspaceId: string) {
   for (const author of authors) await ctx.db.delete(author._id);
   for (const category of categories) await ctx.db.delete(category._id);
   for (const tag of tags) await ctx.db.delete(tag._id);
-  for (const apiKey of apiKeys) await ctx.db.delete(apiKey._id);
+  for (const apiKey of apiKeys) {
+    const usage = await ctx.db.query('apiKeyUsage')
+      .withIndex('by_api_key_id', (q: any) => q.eq('apiKeyId', apiKey._id))
+      .unique();
+    if (usage) await ctx.db.delete(usage._id);
+    await ctx.db.delete(apiKey._id);
+  }
   for (const asset of media) await ctx.db.delete(asset._id);
 
   await ctx.db.delete(workspaceId);
